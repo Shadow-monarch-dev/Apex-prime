@@ -7,8 +7,8 @@ import {
   CreateChatRequestSchema, CreateMessageRequestSchema, CreateSessionRequestSchema, CreateTaskRequestSchema,
   ApprovalDecisionSchema, MessageSchema, SessionSchema, TaskSchema, TaskEventSchema, UpdateTaskStatusRequestSchema,
 } from './contracts.mjs';
-import { createMemoryRepository } from './memory-requestRepository.mjs';
-import { createFileRepository } from './file-requestRepository.mjs';
+import { createMemoryRepository } from './memory-repository.mjs';
+import { createFileRepository } from './file-repository.mjs';
 import { createJwtAuthenticator } from './jwt-auth.mjs';
 import { createSupabaseAuthenticator } from './supabase-auth.mjs';
 import { createTaskWorker } from './task-worker.mjs';
@@ -185,8 +185,10 @@ export function createApiServer({ repository = createMemoryRepository(), token, 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const token = process.env.APEX_API_TOKEN;
   const jwtSecret = process.env.APEX_JWT_SECRET;
-  if ((!token || Buffer.byteLength(token) < 24) && (!jwtSecret || Buffer.byteLength(jwtSecret) < 32)) {
-    console.error('Set APEX_JWT_SECRET (32+ bytes) or APEX_API_TOKEN (24+ bytes).');
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabasePublishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if ((!token || Buffer.byteLength(token) < 24) && (!jwtSecret || Buffer.byteLength(jwtSecret) < 32) && !(supabaseUrl && supabasePublishableKey)) {
+    console.error('Configure Supabase URL + publishable key, or legacy APEX_JWT_SECRET/APEX_API_TOKEN.');
     process.exitCode = 1;
   } else {
     const host = process.env.APEX_API_HOST || '0.0.0.0';
@@ -197,10 +199,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     const chatProvider = process.env.APEX_AI_API_KEY && process.env.APEX_AI_MODEL
       ? createChatProvider({ apiKey: process.env.APEX_AI_API_KEY, baseUrl: process.env.APEX_AI_BASE_URL || 'https://api.openai.com/v1', model: process.env.APEX_AI_MODEL })
       : null;
-    const authenticate = supabaseUrl && supabasePublishableKey
+    const usingSupabase = Boolean(supabaseUrl && supabasePublishableKey);
+    const authenticate = usingSupabase
       ? createSupabaseAuthenticator({ url: supabaseUrl, publishableKey: supabasePublishableKey })
       : jwtSecret ? createJwtAuthenticator({ secret: jwtSecret, issuer: process.env.APEX_JWT_ISSUER || 'apex-prime', audience: process.env.APEX_JWT_AUDIENCE || 'apex-prime-api' }) : null;
-    const taskHandlers = chatProvider
+    const taskHandlers = chatProvider && !usingSupabase
       ? (await import('./assistant-handlers.mjs')).createAssistantTaskHandlers({ repository, chatProvider })
       : {};
     const allowedOrigins = (process.env.APEX_CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean);
