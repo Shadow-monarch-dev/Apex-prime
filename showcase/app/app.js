@@ -35,6 +35,7 @@
     $('view-title').textContent = ({ chat: 'AI Chat', agents: 'Agents', tasks: 'Tasks', memory: 'Memory', connections: 'Connections' })[name];
     $('sidebar').classList.remove('open');
     if (name === 'tasks') loadTasks();
+    if (name === 'memory') loadMemories();
   };
   const addMessage = (role, content, pending = false) => {
     $('welcome').style.display = 'none';
@@ -95,6 +96,26 @@
       pending.body.textContent = error.message; pending.row.classList.remove('pending');
     } finally { state.busy = false; $('send-button').disabled = false; $('prompt').focus(); }
   };
+  const loadMemories = async () => {
+    const list=$('memory-list'); if(!list) return; list.replaceChildren();
+    try {
+      const data=await api('/api/v1/memories');
+      const items=data.memories||[];
+      if(!items.length){const p=document.createElement('p');p.className='muted';p.textContent='No saved memories yet.';list.append(p);return;}
+      items.forEach(item=>{
+        const row=document.createElement('article');row.className='task-row';
+        const content=document.createElement('span');content.textContent=item.content;
+        const remove=document.createElement('button');remove.className='text-button';remove.textContent='Delete';
+        remove.addEventListener('click',async()=>{try{await api('/api/v1/memories/'+encodeURIComponent(item.id),{method:'DELETE'});loadMemories();}catch(e){toast(e.message);}});
+        row.append(content,remove);list.append(row);
+      });
+    } catch(e){const p=document.createElement('p');p.className='muted';p.textContent=e.message;list.append(p);}
+  };
+  const saveMemory = async () => {
+    const input=$('memory-input'), content=input.value.trim(); if(!content)return;
+    try{await api('/api/v1/memories',{method:'POST',body:JSON.stringify({content})});input.value='';loadMemories();toast('Memory saved to your account.');}
+    catch(e){toast(e.message);}
+  };
   const loadTasks = async () => {
     const list = $('task-list'); list.replaceChildren();
     try {
@@ -152,6 +173,7 @@
   $('new-chat').addEventListener('click', newSession);
   $('refresh-chats').addEventListener('click', () => loadSessions().catch((error) => toast(error.message)));
   $('refresh-tasks').addEventListener('click', loadTasks);
+  $('save-memory')?.addEventListener('click', saveMemory);
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => showView(button.dataset.view)));
   document.querySelectorAll('[data-prompt]').forEach((button) => button.addEventListener('click', () => { $('prompt').value = button.dataset.prompt; $('prompt').focus(); }));
   ['open-settings', 'top-settings'].forEach((id) => $(id).addEventListener('click', openAuth));
