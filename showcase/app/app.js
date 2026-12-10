@@ -1,8 +1,10 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { baseUrl: '', token: '', sessionId: '', sessions: [], busy: false };
+  const SUPABASE_URL = 'https://xscqdlkhaoejmnwlcvwe.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_wq6P-Fdt5QDDosAG7ybtzQ_CsXIO116';
+  const state = { baseUrl: 'https://apex-prime-ai.onrender.com', token: '', refreshToken: '', sessionId: '', sessions: [], busy: false };
   const views = ['chat', 'agents', 'tasks', 'memory', 'connections'];
-  const configKey = 'apex-prime-session-config';
+  const authKey = 'apex-prime-auth-session';
   const dialog = $('settings-dialog');
   const escapeText = (value) => String(value ?? '');
   const toast = (message) => {
@@ -11,7 +13,7 @@
   };
   const apiUrl = () => state.baseUrl.replace(/\/$/, '');
   const api = async (path, options = {}) => {
-    if (!state.baseUrl || !state.token) throw new Error('Connect your APEX PRIME API in Settings first.');
+    if (!state.baseUrl || !state.token) throw new Error('Sign in to APEX PRIME first.');
     const response = await fetch(apiUrl() + path, {
       ...options, redirect: 'error',
       headers: { accept: 'application/json', authorization: 'Bearer ' + state.token, ...(options.body ? { 'content-type': 'application/json' } : {}), ...options.headers },
@@ -77,7 +79,7 @@
   };
   const sendMessage = async (content) => {
     const text = content.trim(); if (!text || state.busy) return;
-    if (!state.token) { dialog.showModal(); toast('Connect your cloud API before chatting.'); return; }
+    if (!state.token) { dialog.showModal(); toast('Sign in before chatting.'); return; }
     if (!state.sessionId) {
       const created = await api('/api/v1/sessions', { method: 'POST', body: JSON.stringify({ title: text.slice(0, 56) }) });
       state.sessionId = created.session.id; state.sessions.unshift(created.session); renderSessions();
@@ -106,29 +108,44 @@
       });
     } catch (error) { const message = document.createElement('p'); message.className = 'muted'; message.textContent = error.message; list.append(message); }
   };
-  const testConnection = async () => {
-    const baseUrl = $('api-url').value.trim().replace(/\/$/, '');
-    const token = $('api-token').value.trim();
-    if (!baseUrl || !token) throw new Error('Enter both the API URL and owner access token.');
-    const url = new URL(baseUrl);
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) throw new Error('Use HTTPS except for localhost development.');
-    const response = await fetch(baseUrl + '/health', { redirect: 'error', headers: { accept: 'application/json' } });
-    if (!response.ok) throw new Error('API health check failed (' + response.status + ').');
-    const health = await response.json();
-    if (health.status !== 'online') throw new Error('APEX PRIME API is not online.');
-    const check = await fetch(baseUrl + '/api/v1/sessions', { headers: { authorization: 'Bearer ' + token, accept: 'application/json' }, redirect: 'error' });
-    if (!check.ok) throw new Error(check.status === 401 ? 'Access token was rejected.' : 'Authenticated API check failed (' + check.status + ').');
-    return { baseUrl, token };
+  const authRequest = async (path, body) => {
+    const response = await fetch(SUPABASE_URL + '/auth/v1/' + path, {
+      method:'POST', headers:{ apikey:SUPABASE_KEY, 'content-type':'application/json', accept:'application/json' },
+      body:JSON.stringify(body), redirect:'error'
+    });
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(data.msg || data.message || data.error_description || data.error || 'Authentication failed ('+response.status+').');
+    return data;
   };
-  const connect = async (persist) => {
-    const feedback = $('settings-feedback'); feedback.textContent = 'Checking API…';
-    try {
-      const config = await testConnection(); state.baseUrl = config.baseUrl; state.token = config.token;
-      if (persist) sessionStorage.setItem(configKey, JSON.stringify(config));
-      setConnection(true, 'Cloud connected'); await loadSessions(); feedback.textContent = 'Connected. Your workspace is ready.';
-      dialog.close();
-    } catch (error) { feedback.textContent = error.message; setConnection(false, 'Not connected'); }
+  const saveAuth = (data) => {
+    if (!data?.access_token) throw new Error('Email confirmation may be required. Check your inbox, then sign in.');
+    state.token=data.access_token; state.refreshToken=data.refresh_token || '';
+    sessionStorage.setItem(authKey,JSON.stringify({access_token:state.token,refresh_token:state.refreshToken}));
   };
+  const signIn = async () => {
+    const email=$('auth-email').value.trim(), password=$('auth-password').value;
+    if(!email || !password) throw new Error('Enter your email and password.');
+    const data=await authRequest('token?grant_type=password',{email,password});
+    saveAuth(data); await loadSessions(); setConnection(true,'Signed in · Cloud connected');
+    $('auth-feedback').textContent='Signed in successfully.'; dialog.close();
+  };
+  const signUp = async () => {
+    const email=$('auth-email').value.trim(), password=$('auth-password').value;
+    if(!email || password.length<8) throw new Error('Enter an email and a password with at least 8 characters.');
+    const data=await authRequest('signup',{email,password});
+    if(data.access_token) saveAuth(data);
+    $('auth-feedback').textContent=data.access_token?'Account created and signed in.':'Account created. Check your email to confirm, then sign in.';
+    if(data.access_token){ await loadSessions(); setConnection(true,'Signed in · Cloud connected'); dialog.close(); }
+  };
+  const signOut = async () => {
+    if(state.token) {
+      await fetch(SUPABASE_URL+'/auth/v1/logout',{method:'POST',headers:{apikey:SUPABASE_KEY,authorization:'Bearer '+state.token}});
+    }
+    state.token=''; state.refreshToken=''; state.sessionId=''; state.sessions=[];
+    sessionStorage.removeItem(authKey); renderSessions(); setConnection(false,'Signed out'); resetChat();
+    $('auth-feedback').textContent='Signed out from this device.';
+  };
+  const openAuth = () => { $('auth-feedback').textContent=''; dialog.showModal(); };
   $('chat-form').addEventListener('submit', (event) => { event.preventDefault(); sendMessage($('prompt').value).catch((error) => toast(error.message)); });
   $('prompt').addEventListener('input', (event) => { event.target.style.height = 'auto'; event.target.style.height = Math.min(event.target.scrollHeight, 180) + 'px'; });
   $('prompt').addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); $('chat-form').requestSubmit(); } });
@@ -137,13 +154,14 @@
   $('refresh-tasks').addEventListener('click', loadTasks);
   document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => showView(button.dataset.view)));
   document.querySelectorAll('[data-prompt]').forEach((button) => button.addEventListener('click', () => { $('prompt').value = button.dataset.prompt; $('prompt').focus(); }));
-  ['open-settings', 'top-settings'].forEach((id) => $(id).addEventListener('click', () => { $('api-url').value = state.baseUrl; $('api-token').value = state.token; $('settings-feedback').textContent = ''; dialog.showModal(); }));
-  $('test-connection').addEventListener('click', () => connect(false));
-  $('save-connection').addEventListener('click', () => connect(true));
+  ['open-settings', 'top-settings'].forEach((id) => $(id).addEventListener('click', openAuth));
+  $('sign-in').addEventListener('click', () => signIn().catch(e => $('auth-feedback').textContent=e.message));
+  $('sign-up').addEventListener('click', () => signUp().catch(e => $('auth-feedback').textContent=e.message));
+  $('sign-out').addEventListener('click', () => signOut().catch(e => $('auth-feedback').textContent=e.message));
   $('mobile-menu').addEventListener('click', () => $('sidebar').classList.toggle('open'));
   try {
-    const saved = JSON.parse(sessionStorage.getItem(configKey) || 'null');
-    if (saved?.baseUrl && saved?.token) { state.baseUrl = saved.baseUrl; state.token = saved.token; loadSessions().then(() => setConnection(true, 'Cloud connected')).catch(() => { setConnection(false, 'Reconnect required'); }); }
-  } catch { sessionStorage.removeItem(configKey); }
+    const saved=JSON.parse(sessionStorage.getItem(authKey)||'null');
+    if(saved?.access_token){state.token=saved.access_token;state.refreshToken=saved.refresh_token||'';loadSessions().then(()=>setConnection(true,'Signed in · Cloud connected')).catch(()=>{setConnection(false,'Session expired · Sign in');state.token='';sessionStorage.removeItem(authKey);});}
+  } catch { sessionStorage.removeItem(authKey); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
 })();
