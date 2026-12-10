@@ -142,7 +142,7 @@ export function createApiServer({ repository = createMemoryRepository(), token, 
         const memory = await requestRepository.saveMemory(requestUserId, { content: body.content, category: typeof body.category === 'string' ? body.category.slice(0,40) : 'fact', source: 'manual' });
         return json(res, 201, { memory });
       }
-      const memoryMatch = url.pathname.match(/^\\/api\\/v1\\/memories\\/([^/]+)$/);
+      const memoryMatch = url.pathname.match(/^\/api\/v1\/memories\/([^/]+)$/);
       if (req.method === 'DELETE' && memoryMatch) {
         if (!requestRepository.deleteMemory) return error(res, 501, 'NOT_SUPPORTED', 'Memory storage is not available.');
         await requestRepository.deleteMemory(requestUserId, decodeURIComponent(memoryMatch[1]));
