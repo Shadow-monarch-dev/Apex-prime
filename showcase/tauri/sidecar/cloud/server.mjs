@@ -129,6 +129,25 @@ export function createApiServer({ repository = createMemoryRepository(), token, 
         const message = await requestRepository.addMessage(requestUserId, decodeURIComponent(messagesMatch[1]), body.content);
         return message ? json(res, 201, { message: MessageSchema.parse(message) }) : error(res, 404, 'NOT_FOUND', 'Active session not found.');
       }
+      if (url.pathname === '/api/v1/memories' && req.method === 'GET') {
+        if (!requestRepository.listMemories) return error(res, 501, 'NOT_SUPPORTED', 'Memory storage is not available.');
+        return json(res, 200, { memories: await requestRepository.listMemories(requestUserId) });
+      }
+      if (url.pathname === '/api/v1/memories' && req.method === 'POST') {
+        if (!requestRepository.saveMemory) return error(res, 501, 'NOT_SUPPORTED', 'Memory storage is not available.');
+        const body = await readBody(req);
+        if (typeof body.content !== 'string' || !body.content.trim() || body.content.length > 2_000) return error(res, 400, 'INVALID_MEMORY', 'Memory content must be 1–2000 characters.');
+        const sensitive = /(?:password|passcode|api[_ -]?key|secret|token|otp|credit card|debit card|cvv|bank account)/i;
+        if (sensitive.test(body.content)) return error(res, 400, 'SENSITIVE_MEMORY_BLOCKED', 'Secrets and sensitive credentials cannot be saved as memory.');
+        const memory = await requestRepository.saveMemory(requestUserId, { content: body.content, category: typeof body.category === 'string' ? body.category.slice(0,40) : 'fact', source: 'manual' });
+        return json(res, 201, { memory });
+      }
+      const memoryMatch = url.pathname.match(/^\\/api\\/v1\\/memories\\/([^/]+)$/);
+      if (req.method === 'DELETE' && memoryMatch) {
+        if (!requestRepository.deleteMemory) return error(res, 501, 'NOT_SUPPORTED', 'Memory storage is not available.');
+        await requestRepository.deleteMemory(requestUserId, decodeURIComponent(memoryMatch[1]));
+        return json(res, 200, { deleted: true });
+      }
       if (req.method === 'POST' && url.pathname === '/api/v1/tasks') {
         const body = parse(CreateTaskRequestSchema, await readBody(req));
         const task = await requestRepository.createTask(requestUserId, body);
