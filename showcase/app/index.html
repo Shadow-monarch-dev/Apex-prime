@@ -74,8 +74,9 @@
       </section>
 
       <section class="view secondary-view" id="view-memory">
-        <div class="page-heading"><div class="eyebrow">PERSONAL CONTEXT</div><h1>Memory & <em>recall</em></h1><p>Your existing desktop memory remains local to the desktop runtime. Cloud-synced memory is not enabled yet.</p></div>
-        <div class="notice"><span>◇</span><div><strong>Local-first memory</strong><p>APEX PRIME will not pretend local memories are synced to the cloud. Cross-device memory needs a dedicated encrypted persistence layer and account controls.</p></div></div>
+        <div class="page-heading"><div class="eyebrow">PERSONAL CONTEXT</div><h1>Memory & <em>recall</em></h1><p>Save useful, non-sensitive facts to your account and access them across devices.</p></div>
+        <div class="panel"><div class="panel-head"><strong>Save a memory</strong></div><div class="settings-body"><label for="memory-input">Memory content</label><input id="memory-input" type="text" maxlength="2000" placeholder="Example: I prefer concise explanations."><button type="button" class="primary-button" id="save-memory">Save memory</button><p class="field-help">Never save passwords, API keys, tokens, payment details, or sensitive personal information.</p></div></div>
+        <div class="panel"><div class="panel-head"><strong>Your saved memories</strong></div><div id="memory-list" class="task-list"><p class="muted">Sign in to load memories.</p></div></div>
       </section>
 
       <section class="view secondary-view" id="view-connections">
